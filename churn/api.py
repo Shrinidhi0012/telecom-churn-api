@@ -7,6 +7,8 @@ from typing import Literal
 import joblib
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import ConfigDict, Field, create_model
 
 from churn.data import CATEGORIES, EXAMPLE, FEATURES
@@ -17,8 +19,8 @@ Customer = create_model(
     __config__=ConfigDict(extra="forbid", json_schema_extra={"example": EXAMPLE}),
     SeniorCitizen=(Literal[0, 1], ...),
     tenure=(int, Field(ge=0, le=120)),
-    MonthlyCharges=(float, Field(ge=0)),
-    TotalCharges=(float, Field(ge=0)),
+    MonthlyCharges=(float, Field(ge=0, le=10_000)),
+    TotalCharges=(float, Field(ge=0, le=1_000_000)),
     **{name: (Literal[values], ...) for name, values in CATEGORIES.items()},
 )
 
@@ -36,6 +38,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Telecom Customer Churn API", lifespan=lifespan)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_input(request, exc):
+    errors = [{"loc": e["loc"], "msg": e["msg"]} for e in exc.errors()]
+    return JSONResponse({"detail": errors}, status_code=422)
 
 
 @app.get("/health")
